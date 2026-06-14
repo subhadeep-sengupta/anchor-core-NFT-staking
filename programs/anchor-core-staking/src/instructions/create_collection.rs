@@ -1,8 +1,5 @@
 use anchor_lang::prelude::*;
-use mpl_core::{
-    ID as MPL_CORE_ID,
-    instructions::CreateCollectionV2CpiBuilder,
-};
+use mpl_core::{instructions::CreateCollectionV2CpiBuilder, ID as MPL_CORE_ID};
 
 #[derive(Accounts)]
 pub struct CreateCollection<'info> {
@@ -31,13 +28,14 @@ pub fn handler(ctx: Context<CreateCollection>, name: String, uri: String) -> Res
     ];
 
     CreateCollectionV2CpiBuilder::new(&ctx.accounts.mpl_core_program.to_account_info())
-    .collection(&ctx.accounts.collection.to_account_info())
-    .payer(&ctx.accounts.payer.to_account_info())
-    .update_authority(Some(&ctx.accounts.update_authority.to_account_info()))
-    .system_program(&ctx.accounts.system_program.to_account_info())
-    .name(name)
-    .uri(uri)
-    .invoke_signed(&[signer_seeds])?;
+        .collection(&ctx.accounts.collection.to_account_info())
+        .payer(&ctx.accounts.payer.to_account_info())
+        .update_authority(Some(&ctx.accounts.update_authority.to_account_info()))
+        .system_program(&ctx.accounts.system_program.to_account_info())
+        .name(name)
+        .uri(uri)
+        .invoke_signed(&[signer_seeds])?;
 
     Ok(())
 }
+

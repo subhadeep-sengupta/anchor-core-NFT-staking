@@ -1,13 +1,13 @@
 [toolchain]
-package_manager = "yarn"
 anchor_version = "0.31.1"
+package_manager = "yarn"
 
 [features]
 resolution = true
 skip-lint = false
 
 [programs.localnet]
-anchor_core_staking = "FkP21JjeMc9gcq9iBQBHfLocaLsxCYGLg4jgwin6pBwG"
+anchor_core_staking = "FmwA1GXCEPCLnC5ikmSp791eYokthKemmTDFctkJBbqu"
 
 [registry]
 url = "https://api.apr.dev"

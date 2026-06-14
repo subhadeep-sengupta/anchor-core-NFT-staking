@@ -4,6 +4,7 @@ import { AnchorCoreStaking } from "../target/types/anchor_core_staking";
 import { SystemProgram } from "@solana/web3.js";
 import { MPL_CORE_PROGRAM_ID } from "@metaplex-foundation/mpl-core";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { assert } from "chai";
 
 const MILLISECONDS_PER_DAY = 86400000;
 const REWARDS_BPS = 10000;
@@ -58,7 +59,7 @@ describe("anchor-core-staking", () => {
     if (result.error) {
       throw new Error(`Time travel failed: ${JSON.stringify(result.error)}`);
     }
-    
+
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 
@@ -66,15 +67,15 @@ describe("anchor-core-staking", () => {
     const collectionName = "Test Collection";
     const collectionUri = "https://example.com/collection";
     const tx = await program.methods.createCollection(collectionName, collectionUri)
-    .accountsPartial({
-      payer: provider.wallet.publicKey,
-      collection: collectionKeypair.publicKey,
-      updateAuthority,
-      systemProgram: SystemProgram.programId,
-      mplCoreProgram: MPL_CORE_PROGRAM_ID,
-    })
-    .signers([collectionKeypair])
-    .rpc();
+      .accountsPartial({
+        payer: provider.wallet.publicKey,
+        collection: collectionKeypair.publicKey,
+        updateAuthority,
+        systemProgram: SystemProgram.programId,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      })
+      .signers([collectionKeypair])
+      .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("Collection address", collectionKeypair.publicKey.toBase58());
   });
@@ -83,32 +84,32 @@ describe("anchor-core-staking", () => {
     const nftName = "Test NFT";
     const nftUri = "https://example.com/nft";
     const tx = await program.methods.mintAsset(nftName, nftUri)
-    .accountsPartial({
-      user: provider.wallet.publicKey,
-      asset: nftKeypair.publicKey,
-      collection: collectionKeypair.publicKey,
-      updateAuthority,
-      systemProgram: SystemProgram.programId,
-      mplCoreProgram: MPL_CORE_PROGRAM_ID,
-    })
-    .signers([nftKeypair])
-    .rpc();
+      .accountsPartial({
+        user: provider.wallet.publicKey,
+        asset: nftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        updateAuthority,
+        systemProgram: SystemProgram.programId,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      })
+      .signers([nftKeypair])
+      .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("NFT address", nftKeypair.publicKey.toBase58());
   });
 
   it("Initialize Config", async () => {
     const tx = await program.methods.initialize(REWARDS_BPS, FREEZE_PERIOD_IN_DAYS)
-    .accountsPartial({
-      admin: provider.wallet.publicKey,
-      collection: collectionKeypair.publicKey,
-      updateAuthority,
-      config,
-      rewardsMint,
-      systemProgram: SystemProgram.programId,
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .rpc();
+      .accountsPartial({
+        admin: provider.wallet.publicKey,
+        collection: collectionKeypair.publicKey,
+        updateAuthority,
+        config,
+        rewardsMint,
+        systemProgram: SystemProgram.programId,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("Config address", config.toBase58());
     console.log("Rewards BPS", REWARDS_BPS);
@@ -118,24 +119,42 @@ describe("anchor-core-staking", () => {
 
   it("Stake an NFT", async () => {
     const tx = await program.methods.stake()
-    .accountsPartial({
-      owner: provider.wallet.publicKey,
-      updateAuthority,
-      config,
-      asset: nftKeypair.publicKey,
-      collection: collectionKeypair.publicKey,
-      systemProgram: SystemProgram.programId,
-      mplCoreProgram: MPL_CORE_PROGRAM_ID,
-    })
-    .rpc();
+      .accountsPartial({
+        owner: provider.wallet.publicKey,
+        updateAuthority,
+        config,
+        asset: nftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        systemProgram: SystemProgram.programId,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      })
+      .rpc();
     console.log("\nYour transaction signature", tx);
   });
 
-  it("Try to unstake an NFT before the freeze period ends", async () => {
+  it("Claim rewards without unstaking", async () => {
     // Get the user rewards ATA account
-    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const userRewardsAta = getAssociatedTokenAddressSync(
+      rewardsMint,
+      provider.wallet.publicKey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
+
+    // Fetch balance before claiming
+    let balanceBefore = 0;
     try {
-      const tx = await program.methods.unstake()
+      balanceBefore = (
+        await provider.connection.getTokenAccountBalance(userRewardsAta)
+      ).value.uiAmount ?? 0;
+    } catch {
+      // ATA doesn't exist yet — balance is 0
+      balanceBefore = 0;
+    }
+
+    const tx = await program.methods
+      .claimRewards()
       .accountsPartial({
         owner: provider.wallet.publicKey,
         updateAuthority,
@@ -150,6 +169,43 @@ describe("anchor-core-staking", () => {
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       })
       .rpc();
+
+    console.log("\nClaim rewards tx signature", tx);
+
+    const balanceAfter = (
+      await provider.connection.getTokenAccountBalance(userRewardsAta)
+    ).value.uiAmount ?? 0;
+
+    console.log("Balance before claim:", balanceBefore);
+    console.log("Balance after claim: ", balanceAfter);
+    console.log("Rewards claimed:     ", balanceAfter - balanceBefore);
+
+    // Rewards should have increased
+    assert.isAbove(
+      balanceAfter,
+      balanceBefore,
+      "Balance should increase after claiming rewards"
+    );
+  });
+  it("Try to unstake an NFT before the freeze period ends", async () => {
+    // Get the user rewards ATA account
+    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    try {
+      const tx = await program.methods.unstake()
+        .accountsPartial({
+          owner: provider.wallet.publicKey,
+          updateAuthority,
+          config,
+          rewardsMint,
+          userRewardsAta,
+          asset: nftKeypair.publicKey,
+          collection: collectionKeypair.publicKey,
+          mplCoreProgram: MPL_CORE_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        })
+        .rpc();
       throw new Error(`Unstake should have failed before freeze period elapsed, but succeeded with tx: ${tx}`);
     } catch (err) {
       if (err instanceof anchor.AnchorError && err.error.errorCode.code === "FreezePeriodNotElapsed") {
@@ -161,30 +217,35 @@ describe("anchor-core-staking", () => {
   });
 
   it("Time travel to the future", async () => {
-    // Advance time in milliseconds
-    const currentTimestamp = Date.now();
-    await advanceTime({ absoluteTimestamp: currentTimestamp + TIME_TRAVEL_IN_DAYS * MILLISECONDS_PER_DAY });
-    console.log("\nTime traveled in days", TIME_TRAVEL_IN_DAYS)
+    // Use on-chain clock, not local machine clock — they diverge after time manipulation
+    const slot = await provider.connection.getSlot();
+    const onChainTime = await provider.connection.getBlockTime(slot);
+
+    // onChainTime is in SECONDS, surfnet_timeTravel expects MILLISECONDS
+    const targetTimestamp = (onChainTime! + TIME_TRAVEL_IN_DAYS * 86400) * 1000;
+
+    await advanceTime({ absoluteTimestamp: targetTimestamp });
+    console.log("\nTime traveled in days:", TIME_TRAVEL_IN_DAYS);
   });
 
   it("Unstake an NFT", async () => {
     // Get the user rewards ATA account
     const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
     const tx = await program.methods.unstake()
-    .accountsPartial({
-      owner: provider.wallet.publicKey,
-      updateAuthority,
-      config,
-      rewardsMint,
-      userRewardsAta,
-      asset: nftKeypair.publicKey,
-      collection: collectionKeypair.publicKey,
-      mplCoreProgram: MPL_CORE_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-      tokenProgram: TOKEN_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-    })
-    .rpc();
+      .accountsPartial({
+        owner: provider.wallet.publicKey,
+        updateAuthority,
+        config,
+        rewardsMint,
+        userRewardsAta,
+        asset: nftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      })
+      .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("User rewards balance", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
   });
