@@ -2,9 +2,12 @@ import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
 import { AnchorCoreStaking } from "../target/types/anchor_core_staking";
 import { SystemProgram } from "@solana/web3.js";
-import { MPL_CORE_PROGRAM_ID } from "@metaplex-foundation/mpl-core";
+import { fetchCollectionV1, MPL_CORE_PROGRAM_ID, mplCore } from "@metaplex-foundation/mpl-core";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { assert } from "chai";
+import { publicKey } from "@metaplex-foundation/umi";
+import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
+
 
 const MILLISECONDS_PER_DAY = 86400000;
 const REWARDS_BPS = 10000;
@@ -132,6 +135,47 @@ describe("anchor-core-staking", () => {
     console.log("\nYour transaction signature", tx);
   });
 
+  it("Try to unstake an NFT before the freeze period ends", async () => {
+    // Get the user rewards ATA account
+    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    try {
+      const tx = await program.methods.unstake()
+        .accountsPartial({
+          owner: provider.wallet.publicKey,
+          updateAuthority,
+          config,
+          rewardsMint,
+          userRewardsAta,
+          asset: nftKeypair.publicKey,
+          collection: collectionKeypair.publicKey,
+          mplCoreProgram: MPL_CORE_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        })
+        .rpc();
+      throw new Error(`Unstake should have failed before freeze period elapsed, but succeeded with tx: ${tx}`);
+    } catch (err) {
+      if (err instanceof anchor.AnchorError && err.error.errorCode.code === "FreezePeriodNotElapsed") {
+        console.log("\nUnstake failed as expected:", err.error.errorMessage);
+      } else {
+        throw err;
+      }
+    }
+  });
+
+  it("Time travel to the future", async () => {
+    // Use on-chain clock, not local machine clock — they diverge after time manipulation
+    const slot = await provider.connection.getSlot();
+    const onChainTime = await provider.connection.getBlockTime(slot);
+
+    // onChainTime is in SECONDS, surfnet_timeTravel expects MILLISECONDS
+    const targetTimestamp = (onChainTime! + TIME_TRAVEL_IN_DAYS * 86400) * 1000;
+
+    await advanceTime({ absoluteTimestamp: targetTimestamp });
+    console.log("\nTime traveled in days:", TIME_TRAVEL_IN_DAYS);
+  });
+
   it("Claim rewards without unstaking", async () => {
     // Get the user rewards ATA account
     const userRewardsAta = getAssociatedTokenAddressSync(
@@ -186,46 +230,6 @@ describe("anchor-core-staking", () => {
       balanceBefore,
       "Balance should increase after claiming rewards"
     );
-  });
-  it("Try to unstake an NFT before the freeze period ends", async () => {
-    // Get the user rewards ATA account
-    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
-    try {
-      const tx = await program.methods.unstake()
-        .accountsPartial({
-          owner: provider.wallet.publicKey,
-          updateAuthority,
-          config,
-          rewardsMint,
-          userRewardsAta,
-          asset: nftKeypair.publicKey,
-          collection: collectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        })
-        .rpc();
-      throw new Error(`Unstake should have failed before freeze period elapsed, but succeeded with tx: ${tx}`);
-    } catch (err) {
-      if (err instanceof anchor.AnchorError && err.error.errorCode.code === "FreezePeriodNotElapsed") {
-        console.log("\nUnstake failed as expected:", err.error.errorMessage);
-      } else {
-        throw err;
-      }
-    }
-  });
-
-  it("Time travel to the future", async () => {
-    // Use on-chain clock, not local machine clock — they diverge after time manipulation
-    const slot = await provider.connection.getSlot();
-    const onChainTime = await provider.connection.getBlockTime(slot);
-
-    // onChainTime is in SECONDS, surfnet_timeTravel expects MILLISECONDS
-    const targetTimestamp = (onChainTime! + TIME_TRAVEL_IN_DAYS * 86400) * 1000;
-
-    await advanceTime({ absoluteTimestamp: targetTimestamp });
-    console.log("\nTime traveled in days:", TIME_TRAVEL_IN_DAYS);
   });
 
   it("Unstake an NFT", async () => {

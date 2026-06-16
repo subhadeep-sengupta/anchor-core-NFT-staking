@@ -18,4 +18,8 @@ pub enum ErrorCode {
     InvalidRewardsBps,
     #[msg("No rewards available to claim yet")]
     NothingToClaim,
+    #[msg("Collection attributes not found")]
+    CollectionAttributesNotFound,
+    #[msg("Total staked underflow")]
+    TotalStakedUnderflow,
 }
