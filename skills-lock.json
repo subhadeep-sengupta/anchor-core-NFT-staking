@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "metaplex": {
+      "source": "metaplex-foundation/skill",
+      "commit": "23a17cbe848c0e38aa29ae565fabdcf8fdce7d4b",
+      "sourceType": "github",
+      "skillPath": "skills/metaplex/SKILL.md",
+      "computedHash": "7c9521484a4e798f89c3f05c32889a1c80b28644cfa0c522327e93aa69e75241"
+    }
+  }
+}

@@ -7,7 +7,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-anchor_core_staking = "FmwA1GXCEPCLnC5ikmSp791eYokthKemmTDFctkJBbqu"
+anchor_core_staking = "GaPub3zFW5mtRHzjXpVTf2biHoeJuMa46mmP8KEyV7sU"
 
 [registry]
 url = "https://api.apr.dev"

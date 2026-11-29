@@ -66,6 +66,35 @@ describe("anchor-core-staking", () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 
+  // ── UMI instance for fetching Core accounts ──────────────────────────
+  const umi = createUmi(provider.connection.rpcEndpoint).use(mplCore());
+
+  /**
+   * Fetch the `total_staked` attribute from the collection's Attributes plugin.
+   * Returns the string value (e.g. "0", "1", "2").
+   */
+  async function getCollectionTotalStaked(): Promise<string> {
+    const collection = await fetchCollectionV1(
+      umi,
+      publicKey(collectionKeypair.publicKey.toBase58())
+    );
+
+    // The Attributes plugin stores key-value pairs in an `attributeList`
+    const attrs = (collection as any).attributes?.attributeList
+      ?? (collection as any).pluginHeader?.attributes?.attributeList
+      ?? null;
+
+    if (!attrs) {
+      throw new Error("Attributes plugin not found on collection");
+    }
+
+    const entry = attrs.find((a: any) => a.key === "total_staked");
+    if (!entry) {
+      throw new Error("'total_staked' attribute not found on collection");
+    }
+    return entry.value;
+  }
+
   it("Create a collection", async () => {
     const collectionName = "Test Collection";
     const collectionUri = "https://example.com/collection";
@@ -81,6 +110,11 @@ describe("anchor-core-staking", () => {
       .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("Collection address", collectionKeypair.publicKey.toBase58());
+
+    // ── Verify total_staked initialized to "0" ──
+    const totalStaked = await getCollectionTotalStaked();
+    console.log("Collection total_staked after create:", totalStaked);
+    assert.equal(totalStaked, "0", "total_staked should be '0' after collection creation");
   });
 
   it("Mint an NFT", async () => {
@@ -133,6 +167,11 @@ describe("anchor-core-staking", () => {
       })
       .rpc();
     console.log("\nYour transaction signature", tx);
+
+    // ── Verify total_staked incremented to "1" ──
+    const totalStaked = await getCollectionTotalStaked();
+    console.log("Collection total_staked after stake:", totalStaked);
+    assert.equal(totalStaked, "1", "total_staked should be '1' after staking one NFT");
   });
 
   it("Try to unstake an NFT before the freeze period ends", async () => {
@@ -252,5 +291,10 @@ describe("anchor-core-staking", () => {
       .rpc();
     console.log("\nYour transaction signature", tx);
     console.log("User rewards balance", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
+
+    // ── Verify total_staked decremented back to "0" ──
+    const totalStaked = await getCollectionTotalStaked();
+    console.log("Collection total_staked after unstake:", totalStaked);
+    assert.equal(totalStaked, "0", "total_staked should be '0' after unstaking the only staked NFT");
   });
 });

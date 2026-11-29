@@ -11,7 +11,7 @@ pub use constants::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("FmwA1GXCEPCLnC5ikmSp791eYokthKemmTDFctkJBbqu");
+declare_id!("GaPub3zFW5mtRHzjXpVTf2biHoeJuMa46mmP8KEyV7sU");
 
 #[program]
 pub mod anchor_core_staking {
