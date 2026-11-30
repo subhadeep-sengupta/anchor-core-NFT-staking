@@ -297,4 +297,90 @@ describe("anchor-core-staking", () => {
     console.log("Collection total_staked after unstake:", totalStaked);
     assert.equal(totalStaked, "0", "total_staked should be '0' after unstaking the only staked NFT");
   });
+
+  it("Burn a staked NFT", async () => {
+    const burnNftKeypair = anchor.web3.Keypair.generate();
+
+    // 1. Mint a fresh NFT to stake and burn
+    await program.methods
+      .mintAsset("Burn NFT", "https://example.com/burn-nft.json")
+      .accountsPartial({
+        user: provider.wallet.publicKey,
+        asset: burnNftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        updateAuthority,
+        systemProgram: SystemProgram.programId,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      })
+      .signers([burnNftKeypair])
+      .rpc();
+
+    // 2. Stake it
+    await program.methods
+      .stake()
+      .accountsPartial({
+        owner: provider.wallet.publicKey,
+        updateAuthority,
+        config,
+        asset: burnNftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+
+    assert.equal(await getCollectionTotalStaked(), "1", "total_staked should be '1' after staking burn NFT");
+
+    // 3. Time travel past freeze period so burn_staked_nft can succeed
+    const slot = await provider.connection.getSlot();
+    const onChainTime = await provider.connection.getBlockTime(slot);
+    const targetTimestamp = (onChainTime! + (TIME_TRAVEL_IN_DAYS + 1) * 86400) * 1000;
+    await advanceTime({ absoluteTimestamp: targetTimestamp });
+
+    const userRewardsAta = getAssociatedTokenAddressSync(
+      rewardsMint,
+      provider.wallet.publicKey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
+    const balanceBefore =
+      (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount ?? 0;
+
+    // 4. Burn the staked NFT
+    const tx = await program.methods
+      .burnStakedNft()
+      .accountsPartial({
+        owner: provider.wallet.publicKey,
+        config,
+        asset: burnNftKeypair.publicKey,
+        collection: collectionKeypair.publicKey,
+        updateAuthority,
+        rewardsMint,
+        userRewardsAta,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      })
+      .rpc();
+
+    console.log("\nBurn staked NFT tx signature", tx);
+
+    const balanceAfter =
+      (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount ?? 0;
+    console.log("Balance before burn:", balanceBefore);
+    console.log("Balance after burn: ", balanceAfter);
+    assert.isAbove(balanceAfter, balanceBefore, "Rewards should increase after burning staked NFT");
+
+    const totalStakedAfterBurn = await getCollectionTotalStaked();
+    console.log("Collection total_staked after burn:", totalStakedAfterBurn);
+    assert.equal(totalStakedAfterBurn, "0", "total_staked should be '0' after burning staked NFT");
+
+    const burnedAssetInfo = await provider.connection.getAccountInfo(burnNftKeypair.publicKey);
+    assert.isTrue(
+      burnedAssetInfo === null || (burnedAssetInfo.data.length === 1 && burnedAssetInfo.data[0] === 0),
+      "Burned NFT account should be closed or truncated to Key::Uninitialized (1 zero byte)"
+    );
+  });
 });

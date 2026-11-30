@@ -15,6 +15,8 @@ declare_id!("GaPub3zFW5mtRHzjXpVTf2biHoeJuMa46mmP8KEyV7sU");
 
 #[program]
 pub mod anchor_core_staking {
+    use anchor_lang::solana_program::program_option::COption;
+
     use super::*;
 
     pub fn initialize(
@@ -47,5 +49,9 @@ pub mod anchor_core_staking {
 
     pub fn claim_rewards(ctx: Context<ClaimRewards>) -> Result<()> {
         ctx.accounts.claim_rewards(&ctx.bumps)
+    }
+
+    pub fn burn_staked_nft(ctx: Context<BurnStakedNft>) -> Result<()> {
+        ctx.accounts.burn_staked_nft(ctx.bumps)
     }
 }
